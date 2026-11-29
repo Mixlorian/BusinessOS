@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "businessos"
+version = "0.1.0"
+description = "Orquestador local de operaciones de fabricación 3D"
+requires-python = ">=3.13"
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3", "ruff>=0.11"]
+
+[project.scripts]
+businessos = "businessos.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["businessos*"]
+
+[tool.setuptools.package-data]
+businessos = ["schema.sql"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
