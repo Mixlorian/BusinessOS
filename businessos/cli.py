@@ -6,7 +6,7 @@ from pathlib import Path
 
 from businessos.agents import AGENTS
 from businessos.orchestrator import Orchestrator
-from businessos.runner import CodexRunner
+from businessos.runner import AUDITED_VERSION, AgentError, CodexRunner
 from businessos.store import Store
 
 
@@ -22,8 +22,9 @@ def bounded(minimum, maximum):
 def parser():
     cli = argparse.ArgumentParser(prog="businessos", description="Administración local")
     commands = cli.add_subparsers(dest="command", required=True)
-    for command in ("init", "agents", "list", "stop", "resume", "status"):
+    for command in ("init", "agents", "list", "stop", "resume", "status", "doctor"):
         commands.add_parser(command)
+    commands.add_parser("auth-login", help="Iniciar sesión de Codex en el perfil dedicado")
     add = commands.add_parser("add")
     add.add_argument("agent", choices=AGENTS)
     add.add_argument("prompt")
@@ -55,11 +56,66 @@ def nonempty(value, max_length):
     return value
 
 
+def doctor(store, workspace):
+    runner = CodexRunner(workspace, store.path.parent)
+    checks = {}
+
+    def check(name, action):
+        try:
+            detail = action()
+        except (AgentError, OSError, ValueError, sqlite3.Error) as exc:
+            # Los errores del SO pueden incluir rutas privadas.
+            detail = str(exc) if isinstance(exc, (AgentError, ValueError)) else type(exc).__name__
+            checks[name] = {"ok": False, "detalle": detail}
+            return None
+        checks[name] = {"ok": True, "detalle": detail}
+        return detail
+
+    def directories():
+        runner.prepare_directories()
+        return [str(p.relative_to(workspace)) for p in (runner.home, runner.work, runner.temp)]
+
+    def auth():
+        if paths is None:
+            raise AgentError("Requiere directorios de ejecución válidos")
+        if not runner.credential_status():
+            raise AgentError("Falta el archivo de autenticación dedicada")
+        return "Archivo presente. Validez y cuenta sin verificar"
+
+    def cli():
+        if paths is None:
+            raise AgentError("Requiere directorios de ejecución válidos")
+        return runner.check_cli()
+
+    def sandbox():
+        if executable is None:
+            raise AgentError("Requiere una CLI compatible")
+        runner.check_sandbox(executable)
+        return "unelevated y read-only. Escritura denegada en la sonda local"
+
+    checks["python"] = {"ok": sys.version_info >= (3, 13), "detalle": sys.version.split()[0]}
+    checks["sqlite"] = {"ok": sqlite3.sqlite_version_info >= (3, 35),
+                        "detalle": sqlite3.sqlite_version}
+    paths = check("directorios", directories)
+    check("autenticación", auth)
+    executable = check("codex", cli)
+    if executable is not None:
+        checks["codex"]["detalle"] = AUDITED_VERSION
+    check("sandbox", sandbox)
+    check("cola", store.health)
+    return {"ok": all(item["ok"] for item in checks.values()), "comprobaciones": checks}
+
+
 def dispatch(args, store, workspace):
     match args.command:
         case "init":
             store.init()
             return {"base": str(store.path.relative_to(workspace))}
+        case "doctor":
+            return doctor(store, workspace)
+        case "auth-login":
+            CodexRunner(workspace, store.path.parent).login()
+            return {"autenticación": "Perfil dedicado preparado"}
         case "add":
             return {"id": store.add(
                 args.agent, nonempty(args.prompt, 16000), args.priority, args.depends_on,
@@ -84,6 +140,7 @@ def dispatch(args, store, workspace):
             if args.dry_run:
                 return {"simulación": True, "candidatas": store.preview(args.limit)}
             runner = CodexRunner(workspace, store.path.parent)
+            runner.preflight()
             return {"ejecuciones": Orchestrator(store, runner).run(args.limit)}
         case "stop" | "resume":
             store.set_stop(args.command == "stop")
@@ -117,13 +174,13 @@ def main(argv=None):
             for candidate in (path.parent, path, *auxiliary):
                 if not candidate.resolve().is_relative_to(workspace):
                     raise ValueError("La ruta de SQLite debe permanecer dentro de BusinessOS")
-            if args.command != "init" and not path.is_file():
+            if args.command not in ("init", "doctor", "auth-login") and not path.is_file():
                 raise ValueError("Inicializa la base con businessos init")
             result = dispatch(args, Store(path), workspace)
-    except (ValueError, OSError, sqlite3.Error) as exc:
+    except (AgentError, ValueError, OSError, sqlite3.Error) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         return 130
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 0
+    return int(args.command == "doctor" and not result["ok"])

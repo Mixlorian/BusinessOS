@@ -41,6 +41,24 @@ class Store:
         with closing(self._connect(readonly=True)) as db:
             return [dict(row) for row in db.execute(sql, parameters)]
 
+    def health(self):
+        if not self.path.is_file():
+            raise ValueError("Inicializa la base con businessos init")
+        with closing(self._connect(readonly=True)) as db, db:
+            db.execute("BEGIN")
+            control = self._control(db)
+            if control is None:
+                raise ValueError("Falta el registro de control de la cola")
+            counts = dict(db.execute("SELECT state, count(*) FROM tasks GROUP BY state"))
+            expired = db.execute(
+                "SELECT count(*) FROM tasks WHERE state = 'running' AND lease_until <= ?",
+                (time.time(),),
+            ).fetchone()[0]
+            return {
+                "detenida": bool(control["stopped"]), "estados": counts,
+                "reservas_vencidas": expired,
+            }
+
     @staticmethod
     def _event(db, kind, detail="", task_id=None):
         db.execute(

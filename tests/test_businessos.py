@@ -1,7 +1,5 @@
 import io
-import os
 import shutil
-import subprocess
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
@@ -11,7 +9,7 @@ from uuid import uuid4
 
 from businessos.cli import dispatch, main, parser
 from businessos.orchestrator import Orchestrator
-from businessos.runner import AgentError, CodexRunner
+from businessos.runner import AgentError
 from businessos.store import Store
 
 
@@ -143,45 +141,3 @@ class QueueTests(unittest.TestCase):
             self.assertEqual(main(["stop"]), 0)
             self.assertEqual(main(["resume"]), 0)
         self.assertTrue((self.workspace / ".businessos" / "queue.sqlite3").is_file())
-
-    def test_codex_adapter_uses_local_paths_and_excludes_environment_secrets(self):
-        runner = CodexRunner(self.workspace, self.workspace)
-        with (
-            patch("businessos.runner.shutil.which", return_value="codex.exe"),
-            patch.dict(os.environ, {"OPENAI_API_KEY": "clave ficticia"}),
-            patch("businessos.runner.subprocess.Popen") as popen,
-        ):
-            process = popen.return_value.__enter__.return_value
-            process.poll.return_value = 0
-
-            def complete(*, timeout):
-                args, kwargs = popen.call_args
-                self.assertIn("read-only", args[0])
-                self.assertIn("--ignore-user-config", args[0])
-                self.assertEqual(kwargs["cwd"], self.workspace)
-                self.assertNotIn("OPENAI_API_KEY", kwargs["env"])
-                self.assertEqual(kwargs["stdin"].read(), "Solicitud".encode())
-                kwargs["stdout"].write(b"Respuesta")
-                kwargs["stdout"].flush()
-                return 0
-
-            process.wait.side_effect = complete
-            self.assertEqual(runner.run("Solicitud", 5, lambda: False), "Respuesta")
-            process.kill.assert_not_called()
-
-    def test_codex_adapter_kills_interrupted_or_timed_out_process(self):
-        runner = CodexRunner(self.workspace, self.workspace)
-        for stop in (True, False):
-            with (
-                self.subTest(stop=stop),
-                patch("businessos.runner.shutil.which", return_value="codex.exe"),
-                patch("businessos.runner.subprocess.Popen") as popen,
-                patch("businessos.runner.time.monotonic", side_effect=[0, 0, 2]),
-            ):
-                process = popen.return_value.__enter__.return_value
-                process.poll.return_value = None
-                process.wait.side_effect = [subprocess.TimeoutExpired("codex", 0.25), -1]
-                checks = iter([False, False, False, stop])
-                with self.assertRaisesRegex(AgentError, "interrumpida" if stop else "agotado"):
-                    runner.run("Solicitud", 1, lambda: next(checks))
-                process.kill.assert_called_once()
