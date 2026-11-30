@@ -6,7 +6,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from businessos.agents import AGENTS
-from businessos.director import preview
+from businessos.director import admit, preview
 from businessos.orchestrator import Orchestrator
 from businessos.pilot import seed
 from businessos.runner import AUDITED_VERSION, AgentError, CodexRunner
@@ -28,6 +28,8 @@ def parser():
     for command in ("init", "agents", "list", "stop", "resume", "status", "doctor"):
         commands.add_parser(command)
     commands.add_parser("director-preview")
+    admission = commands.add_parser("director-admit")
+    admission.add_argument("plan", help="Lista JSON de propuestas revisadas")
     commands.add_parser("pilot-seed")
     commands.add_parser("auth-login", help="Iniciar sesión de Codex en el perfil dedicado")
     add = commands.add_parser("add")
@@ -141,6 +143,8 @@ def dispatch(args, store, workspace):
                 )
             ]
             return rows[0]
+        case "director-admit":
+            return {"creadas": admit(store, args.plan)}
         case "director-preview":
             runner = CodexRunner(workspace, store.path.parent)
             runner.preflight()
