@@ -6,6 +6,7 @@ from pathlib import Path
 
 from businessos.agents import AGENTS
 from businessos.orchestrator import Orchestrator
+from businessos.pilot import seed
 from businessos.runner import AUDITED_VERSION, AgentError, CodexRunner
 from businessos.store import Store
 
@@ -24,6 +25,7 @@ def parser():
     commands = cli.add_subparsers(dest="command", required=True)
     for command in ("init", "agents", "list", "stop", "resume", "status", "doctor"):
         commands.add_parser(command)
+    commands.add_parser("pilot-seed")
     commands.add_parser("auth-login", help="Iniciar sesión de Codex en el perfil dedicado")
     add = commands.add_parser("add")
     add.add_argument("agent", choices=AGENTS)
@@ -136,6 +138,8 @@ def dispatch(args, store, workspace):
                 )
             ]
             return rows[0]
+        case "pilot-seed":
+            return {"creadas": seed(store)}
         case "run":
             if args.dry_run:
                 return {"simulación": True, "candidatas": store.preview(args.limit)}
