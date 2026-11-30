@@ -179,7 +179,14 @@ class Store:
             self._block(db)
 
     def put_memory(self, key, value):
+        if not isinstance(key, str) or not key.strip() or len(key) > 100:
+            raise ValueError("Clave de memoria inválida")
+        if not isinstance(value, str) or len(value) > 2000:
+            raise ValueError("Valor de memoria inválido o demasiado largo")
         with self._write() as db:
+            exists = db.execute("SELECT 1 FROM memory WHERE key = ?", (key,)).fetchone()
+            if not exists and db.execute("SELECT count(*) FROM memory").fetchone()[0] >= 100:
+                raise ValueError("Límite de 100 entradas de memoria alcanzado")
             db.execute(
                 """INSERT INTO memory VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET
                    value = excluded.value, updated_at = excluded.updated_at""",
