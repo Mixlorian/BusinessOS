@@ -2,9 +2,11 @@ import argparse
 import json
 import sqlite3
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 from businessos.agents import AGENTS
+from businessos.director import preview
 from businessos.orchestrator import Orchestrator
 from businessos.pilot import seed
 from businessos.runner import AUDITED_VERSION, AgentError, CodexRunner
@@ -25,6 +27,7 @@ def parser():
     commands = cli.add_subparsers(dest="command", required=True)
     for command in ("init", "agents", "list", "stop", "resume", "status", "doctor"):
         commands.add_parser(command)
+    commands.add_parser("director-preview")
     commands.add_parser("pilot-seed")
     commands.add_parser("auth-login", help="Iniciar sesión de Codex en el perfil dedicado")
     add = commands.add_parser("add")
@@ -138,6 +141,10 @@ def dispatch(args, store, workspace):
                 )
             ]
             return rows[0]
+        case "director-preview":
+            runner = CodexRunner(workspace, store.path.parent)
+            runner.preflight()
+            return {"propuestas": [asdict(item) for item in preview(store, runner)]}
         case "pilot-seed":
             return {"creadas": seed(store)}
         case "run":
