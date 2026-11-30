@@ -47,7 +47,7 @@ def preview(store, runner):
         "SELECT id, agent, state, substr(result, 1, 2000) AS result "
         "FROM tasks ORDER BY id DESC LIMIT 20"
     )
-    if any(row["state"] in ("pending", "running") for row in rows):
+    if store.read("SELECT 1 FROM tasks WHERE state IN ('pending', 'running') LIMIT 1"):
         raise ValueError("Termina primero las tareas pendientes")
     prompt = (
         BUSINESS_CONTEXT
@@ -70,3 +70,13 @@ def preview(store, runner):
     if interrupted():
         raise ValueError("Plan interrumpido")
     return parse_proposals(raw)
+
+
+def admit(store, raw):
+    """Admit reviewed offline proposals atomically, without invoking the model."""
+    proposals = parse_proposals(raw)
+    if any(item.agent in ("01", "09") for item in proposals):
+        raise ValueError("Investigación externa pendiente de acceso a fuentes")
+    return store.seed_pilot(
+        [(item.agent, item.prompt, item.priority) for item in proposals]
+    )
