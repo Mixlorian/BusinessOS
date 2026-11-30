@@ -152,7 +152,9 @@ class Store:
             for task in expired:
                 self._settle(db, task, control["generation"], None, "Reserva vencida", now)
             self._block(db)
-            if control["stopped"]:
+            if control["stopped"] or db.execute(
+                "SELECT 1 FROM tasks WHERE state = 'running' LIMIT 1"
+            ).fetchone():
                 return None
             task = db.execute(
                 "SELECT * FROM tasks WHERE " + READY + " LIMIT 1", (now,)
@@ -205,3 +207,23 @@ class Store:
                     (task_id,),
                 )),
             }
+
+    def seed_pilot(self, tasks):
+        with self._write() as db:
+            if self._control(db)["stopped"]:
+                return []
+            ids = []
+            for agent, prompt, priority in tasks:
+                if db.execute(
+                    "SELECT 1 FROM tasks WHERE agent = ? AND prompt = ?", (agent, prompt)
+                ).fetchone():
+                    continue
+                task_id = db.execute(
+                    """INSERT INTO tasks
+                       (agent, prompt, priority, max_attempts, timeout, retry_delay)
+                       VALUES (?, ?, ?, 2, 1800, 7200)""",
+                    (agent, prompt, priority),
+                ).lastrowid
+                self._event(db, "queued", "Piloto autónomo", task_id)
+                ids.append(task_id)
+            return ids
